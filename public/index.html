@@ -286,7 +286,7 @@
       const pending = addMessage("assistant", "Routing across Meridian specialists...");
 
       try {
-        const res = await fetch("/api/chat", {
+        const res = await fetch("/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ thread_id: threadId, message: q, history })
@@ -343,7 +343,7 @@
     async function initMeta() {
       updateThreadLabel();
       try {
-        const [hRes, cRes] = await Promise.all([fetch("/api/health"), fetch("/api/corpus")]);
+        const [hRes, cRes] = await Promise.all([fetch("/health"), fetch("/corpus")]);
         const h = await hRes.json();
         document.getElementById("status-line").textContent = h.key_configured
           ? `API ready · ${h.docs_count} docs indexed`
