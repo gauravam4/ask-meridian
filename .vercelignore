@@ -1,0 +1,13 @@
+api-keys.rtf
+api-keys sample file.rtf
+.env
+.env.*
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+eval/
+tests/
+app.py
+requirements-local.txt
+.DS_Store

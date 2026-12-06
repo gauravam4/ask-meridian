@@ -1,0 +1,9 @@
+api-keys.rtf
+.env
+.env.*
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.vercel/
+.DS_Store
