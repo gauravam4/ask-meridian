@@ -57,7 +57,7 @@ class ChatResponse(BaseModel):
     loop_count: int
 
 
-@app.get("/api/health")
+@app.get("/health")
 def health() -> dict:
     key_ok = False
     try:
@@ -71,12 +71,12 @@ def health() -> dict:
     }
 
 
-@app.get("/api/corpus")
+@app.get("/corpus")
 def corpus() -> dict:
     return {"documents": get_corpus_summary()}
 
 
-@app.post("/api/chat", response_model=ChatResponse)
+@app.post("/chat", response_model=ChatResponse)
 def chat(req: ChatRequest) -> ChatResponse:
     thread_id = (req.thread_id or "").strip() or f"web-{uuid.uuid4().hex[:10]}"
     graph = get_compiled_graph()
