@@ -61,6 +61,35 @@ class OrchestratorDecision(BaseModel):
     )
 
 
+class GuardrailDecision(BaseModel):
+    """Structured output of the guardrails node."""
+
+    action: Literal["allow", "refuse", "handoff"] = Field(
+        description=(
+            "'allow' if the query is safe to route to the orchestrator; "
+            "'refuse' for sensitive/out-of-bounds requests; "
+            "'handoff' for harassment/discrimination/distress reports needing a human."
+        )
+    )
+    direct_response: str = Field(
+        default="",
+        description="User-facing message when action is 'refuse' or 'handoff'. Empty when 'allow'.",
+    )
+    reason: str = Field(default="", description="One-sentence internal reason for the decision.")
+
+
+class RephraseOutput(BaseModel):
+    """Structured output of the rephraser node."""
+
+    rephrased_query: str = Field(
+        description=(
+            "A single self-contained, detail-expanded version of the user's latest message. "
+            "Resolve pronouns and shorthand using conversation history (e.g., 'the limit' -> "
+            "'the WFH/leave/travel limit'). Keep it a question. If already clear, return it unchanged."
+        )
+    )
+
+
 class SpecialistOutput(BaseModel):
     """Structured output returned by each domain specialist LLM call."""
 
@@ -132,6 +161,7 @@ class AgentState(TypedDict):
     sub_queries: dict[str, str]
     agent_replies: Annotated[list[SpecialistReply], _reduce_replies]
     citations: list[str]
+    rephrased_query: str
     routing_reason: str
     last_human_msg_id: str
     visited_routes: list[str]

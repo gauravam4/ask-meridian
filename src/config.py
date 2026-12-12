@@ -129,3 +129,31 @@ def get_gemini_api_key() -> str:
     raise RuntimeError(
         "Gemini API key not found. Provide GEMINI_API_KEY env var or api-keys.rtf."
     )
+
+
+def get_langsmith_api_key() -> str:
+    """Load the LangSmith API key strictly in memory from env or api-keys.rtf.
+
+    Never prints, logs, or embeds the key in exceptions.
+    """
+    env_key = (
+        os.environ.get("LANGCHAIN_API_KEY")
+        or os.environ.get("LANGSMITH_API_KEY")
+        or ""
+    ).strip()
+    if env_key and not env_key.startswith("XXXX"):
+        return env_key
+
+    if API_KEYS_RTF_PATH.exists():
+        raw = API_KEYS_RTF_PATH.read_text(encoding="utf-8", errors="ignore")
+        plain = _strip_rtf(raw)
+        lines = [line.strip() for line in plain.splitlines() if line.strip()]
+        for idx, line in enumerate(lines):
+            if "LANGSMITH" in line.upper() and idx + 1 < len(lines):
+                candidate = lines[idx + 1].strip()
+                if candidate and not candidate.startswith("XXXX"):
+                    return candidate
+
+    raise RuntimeError(
+        "LangSmith API key not found. Provide LANGCHAIN_API_KEY env var or api-keys.rtf."
+    )

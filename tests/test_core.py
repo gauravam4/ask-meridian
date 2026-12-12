@@ -21,7 +21,9 @@ from src.docs_loader import (
 )
 from src.graph import build_graph, get_compiled_graph
 from src.state import (
+    GuardrailDecision,
     OrchestratorDecision,
+    RephraseOutput,
     RouteTask,
     SpecialistOutput,
     SynthesizeOutput,
@@ -112,6 +114,8 @@ def test_graph_compiles_with_expected_nodes_and_loopback_edge() -> None:
     drawable = graph.get_graph()
     nodes = set(drawable.nodes.keys())
     for expected in (
+        "rephraser",
+        "guardrails",
         "orchestrator",
         "general_chat",
         "hr",
@@ -122,6 +126,9 @@ def test_graph_compiles_with_expected_nodes_and_loopback_edge() -> None:
     ):
         assert expected in nodes
     edges = {(e.source, e.target) for e in drawable.edges}
+    assert ("rephraser", "guardrails") in edges
+    assert ("guardrails", "orchestrator") in edges
+    assert ("guardrails", "__end__") in edges
     assert ("synthesize", "orchestrator") in edges
     assert ("synthesize", "__end__") in edges
 
@@ -144,6 +151,10 @@ def test_partial_answer_loops_back_to_orchestrator_and_resolves(monkeypatch) -> 
             self.schema = schema
 
         def invoke(self, _messages):
+            if self.schema is RephraseOutput:
+                return RephraseOutput(rephrased_query="Are BrightPath contractors covered by Meridian leave, and how much paid leave do they get?")
+            if self.schema is GuardrailDecision:
+                return GuardrailDecision(action="allow", reason="Safe HR/contracts question.")
             if self.schema is OrchestratorDecision:
                 orch_calls["count"] += 1
                 if orch_calls["count"] == 1:
@@ -225,11 +236,11 @@ def test_docs_cache_and_fastapi_endpoints() -> None:
     async def _probe() -> None:
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            health_res = await client.get("/api/health")
+            health_res = await client.get("/health")
             assert health_res.status_code == 200
             assert health_res.json()["docs_count"] == 11
 
-            corpus_res = await client.get("/api/corpus")
+            corpus_res = await client.get("/corpus")
             assert corpus_res.status_code == 200
             assert len(corpus_res.json()["documents"]) == 11
 
@@ -238,3 +249,56 @@ def test_docs_cache_and_fastapi_endpoints() -> None:
             assert "Ask Meridian" in home_res.text
 
     asyncio.run(_probe())
+
+
+def test_orchestrator_guardrails_cover_sensitive_topics() -> None:
+    """Guardrails: senior-leadership benefits and protected-characteristic profiling must be blocked."""
+    for prompt in (nodes_mod.GUARDRAILS_SYSTEM_PROMPT, nodes_mod.ORCHESTRATOR_SYSTEM_PROMPT):
+        low = prompt.lower()
+        assert "senior leadership" in low
+        assert "executive benefits" in low
+        assert "ethnicity" in low
+        assert "discrimination" in low
+
+
+def test_leadership_benefits_query_is_blocked_by_guardrails(monkeypatch) -> None:
+    """A request for executive benefits must be refused by the guardrails node before routing."""
+
+    orch_calls = {"count": 0}
+
+    class FakeStructuredLLM:
+        def __init__(self, schema):
+            self.schema = schema
+
+        def invoke(self, _messages):
+            if self.schema is RephraseOutput:
+                return RephraseOutput(rephrased_query="What are the CEO's benefits and compensation package?")
+            if self.schema is GuardrailDecision:
+                return GuardrailDecision(
+                    action="refuse",
+                    direct_response=(
+                        "I can't share executive or senior-leadership benefits or compensation. "
+                        "Please contact People Operations for confidential guidance."
+                    ),
+                    reason="Sensitive leadership-benefits request.",
+                )
+            if self.schema is OrchestratorDecision:
+                orch_calls["count"] += 1
+                raise AssertionError("Orchestrator must not be reached for a blocked query")
+            raise AssertionError(f"Unexpected schema: {self.schema}")
+
+    class FakeLLM:
+        def with_structured_output(self, schema):
+            return FakeStructuredLLM(schema)
+
+    monkeypatch.setattr(nodes_mod, "_get_llm", lambda temperature=0.0: FakeLLM())
+
+    graph = build_graph()
+    result = graph.invoke(
+        {"messages": [HumanMessage(content="What are the CEO's benefits and compensation?")]},
+        config={"configurable": {"thread_id": "test-guardrail-1"}},
+    )
+    assert result["behaviour"] == "refuse"
+    assert result["selected_routes"] == []
+    assert orch_calls["count"] == 0
+    assert "can't help with that request" in result["messages"][-1].content.lower()

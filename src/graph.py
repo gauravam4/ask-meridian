@@ -15,12 +15,18 @@ from src.nodes import (
     contracts_node,
     dev_node,
     general_chat_node,
+    guardrails_node,
     hr_node,
     learning_node,
     orchestrator_node,
+    rephraser_node,
     synthesize_node,
 )
+from src.observability import configure_langsmith
 from src.state import AgentState
+
+# Enable LangSmith tracing (best-effort; no-op if key missing).
+configure_langsmith()
 
 
 def _route_from_orchestrator(state: AgentState) -> str | list[Send]:
@@ -42,6 +48,7 @@ def _route_from_orchestrator(state: AgentState) -> str | list[Send]:
                 "sub_queries": state.get("sub_queries", {}),
                 "agent_replies": [],
                 "citations": [],
+                "rephrased_query": state.get("rephrased_query", ""),
                 "routing_reason": state.get("routing_reason", ""),
                 "last_human_msg_id": state.get("last_human_msg_id", ""),
                 "visited_routes": state.get("visited_routes", []),
@@ -52,6 +59,13 @@ def _route_from_orchestrator(state: AgentState) -> str | list[Send]:
         )
         for route in routes
     ]
+
+
+def _route_from_guardrails(state: AgentState) -> str:
+    behaviour = state.get("behaviour", "answer")
+    if behaviour in ("refuse", "handoff"):
+        return END
+    return "orchestrator"
 
 
 def _route_from_synthesize(state: AgentState) -> str:
@@ -67,6 +81,8 @@ def build_graph(checkpointer: MemorySaver | None = None):
     """Build and compile the Ask Meridian LangGraph StateGraph."""
     builder = StateGraph(AgentState)
 
+    builder.add_node("rephraser", rephraser_node)
+    builder.add_node("guardrails", guardrails_node)
     builder.add_node("orchestrator", orchestrator_node)
     builder.add_node("general_chat", general_chat_node)
     builder.add_node("hr", hr_node)
@@ -75,7 +91,16 @@ def build_graph(checkpointer: MemorySaver | None = None):
     builder.add_node("contracts", contracts_node)
     builder.add_node("synthesize", synthesize_node)
 
-    builder.add_edge(START, "orchestrator")
+    builder.add_edge(START, "rephraser")
+    builder.add_edge("rephraser", "guardrails")
+    builder.add_conditional_edges(
+        "guardrails",
+        _route_from_guardrails,
+        {
+            "orchestrator": "orchestrator",
+            END: END,
+        },
+    )
     builder.add_conditional_edges(
         "orchestrator",
         _route_from_orchestrator,

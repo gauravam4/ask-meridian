@@ -21,9 +21,10 @@ from fastapi.responses import FileResponse
 from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import BaseModel, Field
 
-from src.config import get_gemini_api_key
+from src.config import DEFAULT_CHAT_MODEL, get_gemini_api_key
 from src.docs_loader import get_corpus_summary
 from src.graph import get_compiled_graph
+from src.observability import TokenUsageCallback
 
 app = FastAPI(title="Ask Meridian API", version="1.0.0")
 
@@ -55,6 +56,7 @@ class ChatResponse(BaseModel):
     citations: list[str]
     routing_reason: str
     loop_count: int
+    usage: dict = Field(default_factory=dict)
 
 
 @app.get("/health")
@@ -99,6 +101,8 @@ def chat(req: ChatRequest) -> ChatResponse:
         graph.update_state(config, {"messages": seed_msgs})
 
     try:
+        usage_cb = TokenUsageCallback()
+        config["callbacks"] = [usage_cb]
         result = graph.invoke(
             {"messages": [HumanMessage(content=req.message.strip())]},
             config=config,
@@ -120,6 +124,7 @@ def chat(req: ChatRequest) -> ChatResponse:
         citations=list(result.get("citations", [])),
         routing_reason=result.get("routing_reason", ""),
         loop_count=int(result.get("loop_count", 0)),
+        usage=usage_cb.as_dict(DEFAULT_CHAT_MODEL),
     )
 
 

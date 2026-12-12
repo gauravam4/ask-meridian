@@ -260,12 +260,17 @@
       if (role === "assistant" && meta) {
         const routes = (meta.routes || []).map(r => `<span class="badge">agent: ${escapeHtml(r)}</span>`).join("");
         const loopBadge = meta.loop_count > 0 ? `<span class="badge">loop-backs: ${meta.loop_count}</span>` : "";
-        html += `<div class="meta-row"><span class="badge">${escapeHtml(meta.behaviour)}</span>${routes}${loopBadge}</div>`;
+        const u = meta.usage || null;
+        const usageBadge = u && u.total_tokens
+          ? `<span class="badge">tokens: ${u.total_tokens}` + (u.estimated_cost_usd != null ? ` · $${Number(u.estimated_cost_usd).toFixed(6)}` : "") + `</span>`
+          : "";
+        html += `<div class="meta-row"><span class="badge">${escapeHtml(meta.behaviour)}</span>${routes}${loopBadge}${usageBadge}</div>`;
         const cits = (meta.citations || []).map(c => `<li><code>${escapeHtml(c)}</code></li>`).join("");
         const sqs = Object.entries(meta.sub_queries || {}).map(([k, v]) => `<li><code>${escapeHtml(k)}</code>: ${escapeHtml(v)}</li>`).join("");
-        if (meta.routing_reason || sqs || cits) {
+        if (meta.routing_reason || sqs || cits || u) {
           html += `<details><summary>Agent Trace &amp; Citations</summary>`;
           if (meta.routing_reason) html += `<p><strong>Orchestrator:</strong> ${escapeHtml(meta.routing_reason)}</p>`;
+          if (u) html += `<p><strong>Usage:</strong> ${u.total_tokens} total tokens (prompt ${u.prompt_tokens} / completion ${u.completion_tokens}) across ${u.llm_calls} LLM calls · est. cost $${Number(u.estimated_cost_usd).toFixed(6)}</p>`;
           if (sqs) html += `<p><strong>Sub-queries:</strong></p><ul>${sqs}</ul>`;
           if (cits) html += `<p><strong>Citations:</strong></p><ul>${cits}</ul>`;
           html += `</details>`;
