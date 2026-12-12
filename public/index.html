@@ -48,6 +48,32 @@
     }
     .brand h1 { font-size: 18px; margin: 0; }
     .muted { color: var(--muted); font-size: 12px; }
+    .usage-panel {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .usage-panel h3 {
+      margin: 0 0 6px 0;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .usage-grid {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 2px 10px;
+      margin-top: 4px;
+    }
+    .usage-grid .k { color: var(--muted); }
+    .usage-grid .v { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+    .langsmith-dot { color: var(--green); }
     .btn {
       background: var(--accent-dark);
       color: #fff;
@@ -200,6 +226,16 @@
       <button id="new-chat" class="btn" type="button">New Chat</button>
     </div>
     <div id="status-line" class="muted">Checking API status...</div>
+    <div id="usage-panel" class="usage-panel">
+      <h3>Session Usage &amp; Observability</h3>
+      <div class="usage-grid">
+        <span class="k">Total Tokens</span><span class="v" id="u-total">0</span>
+        <span class="k">Est. Cost (USD)</span><span class="v" id="u-cost">$0.000000</span>
+        <span class="k">Input</span><span class="v" id="u-input">0</span>
+        <span class="k">Output</span><span class="v" id="u-output">0</span>
+      </div>
+      <div class="muted" id="u-langsmith" style="margin-top:6px;">LangSmith: <span class="langsmith-dot">●</span> checking…</div>
+    </div>
     <div class="tabs">
       <button class="tab-btn active" data-tab="samples">Prompts</button>
       <button class="tab-btn" data-tab="graph">Graph</button>
@@ -239,6 +275,23 @@
 
     let threadId = "web-" + Math.random().toString(36).slice(2, 10);
     let history = [];
+    let sessionUsage = { prompt: 0, completion: 0, total: 0, cost: 0 };
+
+    function fmtInt(n) { return (n || 0).toLocaleString("en-US"); }
+    function renderUsage() {
+      document.getElementById("u-total").textContent = fmtInt(sessionUsage.total);
+      document.getElementById("u-cost").textContent = "$" + (sessionUsage.cost || 0).toFixed(6);
+      document.getElementById("u-input").textContent = fmtInt(sessionUsage.prompt);
+      document.getElementById("u-output").textContent = fmtInt(sessionUsage.completion);
+    }
+    function addUsage(u) {
+      if (!u) return;
+      sessionUsage.prompt += u.prompt_tokens || 0;
+      sessionUsage.completion += u.completion_tokens || 0;
+      sessionUsage.total += u.total_tokens || 0;
+      sessionUsage.cost += u.estimated_cost_usd || 0;
+      renderUsage();
+    }
 
     const messagesEl = document.getElementById("messages");
     const promptInput = document.getElementById("prompt");
@@ -301,6 +354,7 @@
         if (!res.ok) {
           addMessage("assistant", "Error: " + (data.detail || res.statusText));
         } else {
+          addUsage(data.usage);
           addMessage("assistant", data.answer, data);
           history.push({ role: "user", content: q });
           history.push({ role: "assistant", content: data.answer });
@@ -326,6 +380,8 @@
       updateThreadLabel();
     });
 
+    renderUsage();
+
     document.querySelectorAll(".tab-btn").forEach(btn => {
       btn.addEventListener("click", () => {
         document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
@@ -347,12 +403,17 @@
 
     async function initMeta() {
       updateThreadLabel();
+      renderUsage();
       try {
         const [hRes, cRes] = await Promise.all([fetch("/health"), fetch("/corpus")]);
         const h = await hRes.json();
         document.getElementById("status-line").textContent = h.key_configured
           ? `API ready · ${h.docs_count} docs indexed`
           : "Missing GEMINI_API_KEY";
+        const ls = h.langsmith || {};
+        document.getElementById("u-langsmith").innerHTML = ls.tracing_enabled
+          ? `LangSmith: <span class="langsmith-dot">●</span> Active (${escapeHtml(ls.project || "default")})`
+          : `LangSmith: <span style="color:var(--muted)">○</span> off`;
         const c = await cRes.json();
         const corpusEl = document.getElementById("tab-corpus");
         (c.documents || []).forEach(doc => {

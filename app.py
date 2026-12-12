@@ -33,6 +33,10 @@ def _init_session() -> None:
         st.session_state.thread_id = f"st-{uuid.uuid4().hex[:10]}"
     if "messages" not in st.session_state:
         st.session_state.messages = []
+    if "session_usage" not in st.session_state:
+        st.session_state.session_usage = {
+            "total": 0, "prompt": 0, "completion": 0, "cost": 0.0
+        }
 
 
 def _reset_conversation() -> None:
@@ -62,6 +66,20 @@ def _render_sidebar() -> str | None:
             st.success("Gemini API key loaded in memory", icon="🔑")
         except RuntimeError as exc:
             st.error(str(exc), icon="⚠️")
+
+        # Session usage & observability
+        from src.observability import DEFAULT_LANGSMITH_PROJECT, configure_langsmith
+        u = st.session_state.session_usage
+        ls_on = configure_langsmith()
+        with st.container(border=True):
+            st.markdown("**Session Usage & Observability**")
+            c1, c2 = st.columns(2)
+            c1.metric("Total Tokens", f"{u['total']:,}")
+            c2.metric("Est. Cost (USD)", f"${u['cost']:.6f}")
+            st.caption(
+                f"Input: {u['prompt']:,} • Output: {u['completion']:,} • "
+                f"LangSmith: {'🟢 Active (' + DEFAULT_LANGSMITH_PROJECT + ')' if ls_on else '⚪ off'}"
+            )
 
         st.divider()
         tab_arch, tab_docs, tab_samples = st.tabs(
@@ -229,6 +247,12 @@ def main() -> None:
             st.markdown(answer_text)
             _render_assistant_meta(meta)
         st.session_state.messages.append(meta)
+        su = st.session_state.session_usage
+        uu = meta.get("usage") or {}
+        su["total"] += uu.get("total_tokens", 0)
+        su["prompt"] += uu.get("prompt_tokens", 0)
+        su["completion"] += uu.get("completion_tokens", 0)
+        su["cost"] += uu.get("estimated_cost_usd", 0.0)
 
 
 if __name__ == "__main__":

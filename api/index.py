@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 from src.config import DEFAULT_CHAT_MODEL, get_gemini_api_key
 from src.docs_loader import get_corpus_summary
 from src.graph import get_compiled_graph
-from src.observability import TokenUsageCallback
+from src.observability import DEFAULT_LANGSMITH_PROJECT, TokenUsageCallback, configure_langsmith
 
 app = FastAPI(title="Ask Meridian API", version="1.0.0")
 
@@ -70,6 +70,10 @@ def health() -> dict:
         "status": "ok",
         "key_configured": key_ok,
         "docs_count": len(get_corpus_summary()),
+        "langsmith": {
+            "tracing_enabled": configure_langsmith(),
+            "project": DEFAULT_LANGSMITH_PROJECT,
+        },
     }
 
 
